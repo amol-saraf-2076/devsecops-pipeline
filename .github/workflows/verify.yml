@@ -1,0 +1,29 @@
+name: Release checks
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+      - run: sh verify.sh
+      - run: terraform fmt -check && terraform init -backend=false && terraform validate && terraform test
+        working-directory: infra
+      - run: sh container.sh
+      - name: Scan configuration and container
+        run: |
+          docker run --rm -v "$PWD/infra:/config:ro" aquasec/trivy:latest config --severity CRITICAL --exit-code 1 /config
+          docker run --rm -v "$PWD/gate.tar:/gate.tar:ro" aquasec/trivy:latest image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --input /gate.tar
+          docker run --rm -v "$PWD/gate.tar:/gate.tar:ro" aquasec/trivy:latest image --format cyclonedx --input /gate.tar > sbom.cdx.json
+          sha256sum gate.tar > image.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-evidence
+          path: |
+            sbom.cdx.json
+            image.sha256
+          retention-days: 7

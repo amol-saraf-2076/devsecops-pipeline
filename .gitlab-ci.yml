@@ -1,0 +1,39 @@
+stages: [verify, build, scan]
+policy:
+  stage: verify
+  image: python:3.13-slim
+  script: ["sh verify.sh"]
+terraform:
+  stage: verify
+  image:
+    name: hashicorp/terraform:1.10.5
+    entrypoint: [""]
+  script:
+    - cd infra
+    - terraform fmt -check
+    - terraform init -backend=false
+    - terraform validate
+    - terraform test
+build:
+  stage: build
+  image: docker:28-cli
+  services: ["docker:28-dind"]
+  variables:
+    DOCKER_TLS_CERTDIR: "/certs"
+  script: ["sh container.sh"]
+  artifacts:
+    paths: [gate.tar]
+    expire_in: 1 hour
+scan:
+  stage: scan
+  image:
+    name: aquasec/trivy:latest
+    entrypoint: [""]
+  script:
+    - trivy config --severity CRITICAL --exit-code 1 infra
+    - trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --input gate.tar
+    - trivy image --format cyclonedx --output sbom.cdx.json --input gate.tar
+    - sha256sum gate.tar > image.sha256
+  artifacts:
+    paths: [sbom.cdx.json, image.sha256]
+    expire_in: 7 days

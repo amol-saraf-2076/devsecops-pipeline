@@ -1,0 +1,5 @@
+[
+  {"requests": 1200, "errors": 4, "p95_ms": 244},
+  {"requests": 1050, "errors": 1, "p95_ms": 318},
+  {"requests": 1700, "errors": 6, "p95_ms": 290}
+]
