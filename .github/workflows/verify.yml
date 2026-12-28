@@ -7,23 +7,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Scan repository history for secrets
+        run: docker run --rm -v "$PWD:/repo:ro" ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git --redact --verbose /repo
       - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.10.5
       - run: sh verify.sh
-      - run: terraform fmt -check && terraform init -backend=false && terraform validate && terraform test
+      - run: terraform fmt -check && terraform init -backend=false -lockfile=readonly && terraform validate && terraform test
         working-directory: infra
       - run: sh container.sh
       - name: Scan configuration and container
         run: |
-          docker run --rm -v "$PWD/infra:/config:ro" aquasec/trivy:latest config --severity CRITICAL --exit-code 1 /config
-          docker run --rm -v "$PWD/gate.tar:/gate.tar:ro" aquasec/trivy:latest image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --input /gate.tar
-          docker run --rm -v "$PWD/gate.tar:/gate.tar:ro" aquasec/trivy:latest image --format cyclonedx --input /gate.tar > sbom.cdx.json
+          docker run --rm -v "$PWD/infra:/config:ro" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 config --severity CRITICAL --exit-code 1 /config
+          docker run --rm -v "$PWD/gate.tar:/gate.tar:ro" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 --db-repository ghcr.io/aquasecurity/trivy-db:2 image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 --input /gate.tar
+          docker run --rm -v "$PWD/gate.tar:/gate.tar:ro" aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 image --format cyclonedx --input /gate.tar > sbom.cdx.json
           sha256sum gate.tar > image.sha256
+          sha256sum -c image.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: release-evidence
           path: |
+            gate.tar
             sbom.cdx.json
             image.sha256
           retention-days: 7
